@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EEG Viewer - 睡眠分期标注工具</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg-primary: #1a1a2e; --bg-secondary: #16213e; --bg-tertiary: #0f3460;
+      --text-primary: #eaeaea; --text-secondary: #a0a0a0;
+      --accent: #00d4ff; --error: #ff5555; --border: #3a3a5a;
+    }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg-primary); color: var(--text-primary); min-height: 100vh; overflow: hidden; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg-secondary); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb { background: var(--bg-tertiary); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+    
+    #app { display: flex; flex-direction: column; height: 100vh; }
+    .header { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); }
+    .header h1 { font-size: 20px; color: var(--accent); }
+    .main-content { display: flex; flex: 1; overflow: hidden; }
+    .left-panel { flex: 1; display: flex; flex-direction: column; padding: 12px; gap: 12px; overflow: hidden; }
+    .right-panel { width: 320px; display: flex; flex-direction: column; padding: 12px; gap: 12px; border-left: 1px solid var(--border); background: var(--bg-secondary); overflow-y: auto; }
+    
+    .control-panel { display: flex; gap: 16px; padding: 12px; background: var(--bg-secondary); border-radius: 6px; border: 1px solid var(--border); }
+    .control-section { flex: 1; }
+    .control-section h3 { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+    
+    .channel-list { display: flex; flex-wrap: wrap; gap: 4px; }
+    .channel-item { display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 12px; transition: all 0.2s; }
+    .channel-item:hover { border-color: var(--accent); }
+    .channel-item.active { background: var(--accent); color: var(--bg-primary); border-color: var(--accent); }
+    .channel-indicator { width: 8px; height: 8px; border-radius: 50%; }
+    
+    .playback-controls { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+    .play-btn { width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--accent); color: var(--bg-primary); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; transition: all 0.2s; }
+    .play-btn:hover { transform: scale(1.1); }
+    .speed-controls { display: flex; align-items: center; gap: 8px; }
+    .speed-label { color: var(--text-secondary); font-size: 12px; }
+    .speed-buttons { display: flex; gap: 2px; }
+    .speed-btn { padding: 4px 8px; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); border-radius: 4px; cursor: pointer; font-size: 11px; transition: all 0.2s; }
+    .speed-btn:hover { border-color: var(--accent); }
+    .speed-btn.active { background: var(--accent); color: var(--bg-primary); border-color: var(--accent); }
+    
+    .time-slider-container { display: flex; flex-direction: column; gap: 4px; }
+    .time-info { display: flex; justify-content: center; gap: 4px; font-family: 'Consolas', monospace; font-size: 12px; }
+    .current-time { color: var(--accent); }
+    .time-divider { color: var(--text-secondary); }
+    .total-time { color: var(--text-secondary); }
+    .time-slider { width: 100%; height: 4px; -webkit-appearance: none; background: var(--bg-tertiary); border-radius: 2px; outline: none; }
+    .time-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); cursor: pointer; }
+    
+    .zoom-controls { display: flex; align-items: center; gap: 8px; }
+    .zoom-btn { width: 30px; height: 30px; border: 1px solid var(--border); background: var(--bg-tertiary); color: var(--text-primary); border-radius: 4px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+    .zoom-btn:hover { border-color: var(--accent); background: var(--accent); color: var(--bg-primary); }
+    .zoom-level { font-family: 'Consolas', monospace; font-size: 14px; color: var(--accent); min-width: 40px; text-align: center; }
+    
+    .eeg-canvas-container { position: relative; flex: 1; background: var(--bg-primary); border-radius: 6px; border: 1px solid var(--border); overflow: hidden; min-height: 300px; }
+    .eeg-canvas { width: 100%; height: 100%; cursor: crosshair; }
+    
+    .file-upload { border: 2px dashed var(--border); border-radius: 6px; padding: 6px 12px; text-align: center; cursor: pointer; transition: all 0.3s; position: relative; background: var(--bg-tertiary); }
+    .file-upload:hover { border-color: var(--accent); }
+    .file-input { position: absolute; opacity: 0; width: 100%; height: 100%; cursor: pointer; left: 0; top: 0; }
+    .upload-content { pointer-events: none; font-size: 12px; }
+    
+    .welcome-screen { flex: 1; display: flex; justify-content: center; align-items: center; }
+    .welcome-content { text-align: center; padding: 40px; }
+    .welcome-content h2 { font-size: 28px; color: var(--accent); margin-bottom: 12px; }
+    .welcome-content p { color: var(--text-secondary); margin-bottom: 12px; font-size: 14px; }
+    .sample-btn { margin-top: 16px; padding: 10px 24px; background: var(--accent); color: var(--bg-primary); border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; transition: all 0.2s; }
+    .sample-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0, 212, 255, 0.4); }
+    
+    .panel { background: var(--bg-secondary); border-radius: 6px; border: 1px solid var(--border); padding: 12px; }
+    .panel h3 { font-size: 14px; color: var(--accent); margin-bottom: 12px; }
+    .panel h4 { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+    
+    .spectrum-canvas-container { width: 100%; height: 150px; background: var(--bg-primary); border-radius: 4px; overflow: hidden; margin-bottom: 12px; }
+    .spectrum-canvas { width: 100%; height: 100%; }
+    
+    .band-list { display: flex; flex-direction: column; gap: 8px; }
+    .band-item { padding: 6px 10px; background: var(--bg-tertiary); border-radius: 4px; border-left: 3px solid; }
+    .band-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .band-name { font-size: 11px; font-weight: 600; color: var(--text-primary); }
+    .band-range { font-size: 10px; color: var(--text-secondary); }
+    .band-power-bar { height: 6px; background: var(--bg-primary); border-radius: 3px; overflow: hidden; }
+    .band-power-fill { height: 100%; border-radius: 3px; transition: width 0.1s ease; }
+    
+    .stage-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }
+    .stage-btn { padding: 8px 6px; border: 2px solid; border-radius: 4px; background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+    .stage-btn:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
+    .hint { font-size: 11px; color: var(--text-secondary); text-align: center; }
+    
+    .annotation-list { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; padding-right: 4px; }
+    .annotation-item { padding: 8px; background: var(--bg-tertiary); border-radius: 4px; border: 1px solid var(--border); cursor: pointer; transition: all 0.2s; }
+    .annotation-item:hover { border-color: var(--accent); }
+    .annotation-item.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.3); }
+    .annotation-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .annotation-stage { padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; color: var(--bg-primary); }
+    .delete-btn { width: 24px; height: 24px; border: none; border-radius: 3px; cursor: pointer; background: var(--bg-primary); color: var(--error); font-size: 14px; display: flex; align-items: center; justify-content: center; }
+    .delete-btn:hover { background: var(--error); color: var(--bg-primary); }
+    .annotation-time { font-size: 11px; color: var(--text-secondary); font-family: 'Consolas', monospace; }
+    .no-annotations { text-align: center; padding: 16px; color: var(--text-secondary); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header class="header">
+      <h1>EEG Viewer - 睡眠分期标注工具</h1>
+      <div class="file-upload"
+        @dragenter.prevent="isDragOver = true"
+        @dragleave.prevent="isDragOver = false"
+        @dragover.prevent="isDragOver = true"
+        @drop.prevent="handleDrop($event)">
+        <input type="file" ref="fileInput" accept=".csv,.txt" @change="handleFileSelect($event)" class="file-input" />
+        <div class="upload-content">{{ selectedFile ? selectedFile.name : '拖拽CSV文件或点击选择' }}</div>
+      </div>
+    </header>
+
+    <main class="main-content" v-if="eegData">
+      <div class="left-panel">
+        <div class="control-panel">
+          <div class="control-section">
+            <h3>通道选择</h3>
+            <div class="channel-list">
+              <div v-for="channel in channels" :key="channel"
+                class="channel-item"
+                :class="{ active: visibleChannels.includes(channel) }"
+                @click="toggleChannel(channel)">
+                <div class="channel-indicator" :style="{ backgroundColor: getChannelColor(channel) }"></div>
+                <span class="channel-name">{{ channel }}</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="control-section">
+            <h3>播放控制</h3>
+            <div class="playback-controls">
+              <button class="play-btn" @click="isPlaying = !isPlaying">{{ isPlaying ? '⏸' : '▶' }}</button>
+              <div class="speed-controls">
+                <span class="speed-label">速度:</span>
+                <div class="speed-buttons">
+                  <button v-for="speed in [0.5, 1, 2, 4]" :key="speed"
+                    class="speed-btn"
+                    :class="{ active: playbackSpeed === speed }"
+                    @click="playbackSpeed = speed">{{ speed }}x</button>
+                </div>
+              </div>
+            </div>
+            <div class="time-slider-container">
+              <div class="time-info">
+                <span class="current-time">{{ formatTime(currentTime) }}</span>
+                <span class="time-divider">/</span>
+                <span class="total-time">{{ formatTime(totalDuration) }}</span>
+              </div>
+              <input type="range" class="time-slider" :min="0" :max="totalDuration" :step="0.01" :value="currentTime" @input="currentTime = parseFloat($event.target.value)" />
+            </div>
+          </div>
+          
+          <div class="control-section">
+            <h3>缩放控制</h3>
+            <div class="zoom-controls">
+              <button class="zoom-btn" @click="handleZoom(-1)">−</button>
+              <span class="zoom-level">{{ zoomLevel.toFixed(1) }}x</span>
+              <button class="zoom-btn" @click="handleZoom(1)">+</button>
+            </div>
+          </div>
+        </div>
+        
+        <div class="eeg-canvas-container">
+          <canvas ref="eegCanvas" class="eeg-canvas"
+            @mousedown="handleCanvasMouseDown($event)"
+            @mousemove="handleCanvasMouseMove($event)"
+            @mouseup="handleCanvasMouseUp($event)"
+            @mouseleave="handleCanvasMouseUp($event)"></canvas>
+        </div>
+      </div>
+
+      <div class="right-panel">
+        <div class="panel">
+          <h3>频谱分析 (FFT)</h3>
+          <div class="spectrum-canvas-container">
+            <canvas ref="spectrumCanvas" class="spectrum-canvas"></canvas>
+          </div>
+          <h4>频段功率</h4>
+          <div class="band-list">
+            <div v-for="band in bands" :key="band.name" class="band-item" :style="{ borderLeftColor: band.color }">
+              <div class="band-header">
+                <span class="band-name">{{ band.name }}</span>
+                <span class="band-range">{{ band.range }}</span>
+              </div>
+              <div class="band-power-bar">
+                <div class="band-power-fill" :style="{ width: getBandPowerPercent(band) + '%', backgroundColor: band.color }"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="panel">
+          <h3>睡眠分期标注</h3>
+          <h4>添加标注</h4>
+          <div class="stage-buttons">
+            <button v-for="stage in sleepStages" :key="stage.id"
+              class="stage-btn"
+              :style="{ backgroundColor: stage.color + '40', borderColor: stage.color, color: stage.color }"
+              @click="addAnnotationAtCurrentTime(stage.id)">{{ stage.label }}</button>
+          </div>
+          <p class="hint">点击按钮在当前时间添加30秒标注</p>
+          
+          <h4 style="margin-top: 16px;">标注列表 ({{ annotations.length }})</h4>
+          <div class="annotation-list" v-if="annotations.length > 0">
+            <div v-for="annotation in sortedAnnotations" :key="annotation.id"
+              class="annotation-item"
+              :class="{ active: isActiveAnnotation(annotation) }"
+              @click="selectAnnotation(annotation)">
+              <div class="annotation-header">
+                <div class="annotation-stage" :style="{ backgroundColor: getStageColor(annotation.stage) }">{{ annotation.stage }}</div>
+                <button class="delete-btn" @click.stop="deleteAnnotation(annotation.id)">×</button>
+              </div>
+              <div class="annotation-time">{{ formatTime(annotation.startTime) }} - {{ formatTime(annotation.endTime) }}</div>
+            </div>
+          </div>
+          <div class="no-annotations" v-else>暂无标注</div>
+        </div>
+      </div>
+    </main>
+
+    <div class="welcome-screen" v-else>
+      <div class="welcome-content">
+        <h2>欢迎使用 EEG Viewer</h2>
+        <p>拖拽 CSV 文件到上方或点击按钮开始查看波形</p>
+        <p>
+          <button class="sample-btn" @click="loadSampleData">
+            加载示例数据 (30s, 8ch, 256Hz)
+          </button>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, watch, onMounted } = Vue
+
+    createApp({
+      setup() {
+        const eegData = ref(null)
+        const channels = ref([])
+        const visibleChannels = ref([])
+        const currentTime = ref(0)
+        const zoomLevel = ref(1)
+        const playbackSpeed = ref(1)
+        const isPlaying = ref(false)
+        const annotations = ref([])
+        const selectedFile = ref(null)
+        const isDragOver = ref(false)
+        
+        const eegCanvas = ref(null)
+        const spectrumCanvas = ref(null)
+        const fileInput = ref(null)
+        
+        let eegCtx = null
+        let spectrumCtx = null
+        let animationFrameId = null
+        let currentSpectrum = null
+        let currentFreqs = []
+        let isMouseDown = false
+        
+        const channelColors = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#96ceb4', '#ffeaa7', '#dfe6e9', '#fd79a8', '#a29bfe']
+        
+        const sleepStages = [
+          { id: 'Wake', label: 'Wake', color: '#ff6b6b' },
+          { id: 'REM', label: 'REM', color: '#4ecdc4' },
+          { id: 'N1', label: 'N1', color: '#45b7d1' },
+          { id: 'N2', label: 'N2', color: '#96ceb4' },
+          { id: 'N3', label: 'N3', color: '#ffeaa7' }
+        ]
+        
+        const bands = [
+          { name: 'Delta', range: '0.5-4 Hz', low: 0.5, high: 4, color: '#9b59b6' },
+          { name: 'Theta', range: '4-8 Hz', low: 4, high: 8, color: '#3498db' },
+          { name: 'Alpha', range: '8-13 Hz', low: 8, high: 13, color: '#2ecc71' },
+          { name: 'Beta', range: '13-30 Hz', low: 13, high: 30, color: '#f39c12' },
+          { name: 'Gamma', range: '30-50 Hz', low: 30, high: 50, color: '#e74c3c' }
+        ]
+        
+        const totalDuration = computed(() => {
+          if (!eegData.value || !eegData.value.length) return 0
+          return eegData.value.length / 256
+        })
+        
+        const sortedAnnotations = computed(() => {
+          return [...annotations.value].sort((a, b) => a.startTime - b.startTime)
+        })
+        
+        const viewport = computed(() => {
+          const visibleDuration = 10 / zoomLevel.value
+          let startTime = currentTime.value - visibleDuration / 2
+          startTime = Math.max(0, Math.min(startTime, totalDuration.value - visibleDuration))
+          return {
+            startTime: startTime,
+            endTime: startTime + visibleDuration,
+            visibleDuration: visibleDuration
+          }
+        })
+        
+        function parseCSV(content) {
+          const lines = content.split('\n').filter(line => line.trim())
+          if (lines.length < 2) throw new Error('CSV文件格式错误')
+          
+          const headers = parseCSVLine(lines[0])
+          const data = []
+          
+          for (let i = 1; i < lines.length; i++) {
+            const values = parseCSVLine(lines[i])
+            if (values.length === 0) continue
+            const row = {}
+            for (let j = 0; j < headers.length && j < values.length; j++) {
+              const key = headers[j].trim()
+              const value = parseFloat(values[j].trim())
+              row[key] = isNaN(value) ? values[j].trim() : value
+            }
+            data.push(row)
+          }
+          
+          const channelList = []
+          const sampleRow = data[0]
+          for (const [key, value] of Object.entries(sampleRow)) {
+            if (typeof value === 'number' && !key.toLowerCase().includes('time') && !key.toLowerCase().includes('epoch')) {
+              channelList.push(key)
+            }
+          }
+          
+          return { data, channels: channelList, headers }
+        }
+        
+        function parseCSVLine(line) {
+          const result = []
+          let current = ''
+          let inQuotes = false
+          for (let i = 0; i < line.length; i++) {
+            const char = line[i]
+            if (char === '"') inQuotes = !inQuotes
+            else if (char === ',' && !inQuotes) {
+              result.push(current.trim())
+              current = ''
+            } else current += char
+          }
+          if (current.trim()) result.push(current.trim())
+          return result
+        }
+        
+        function handleDrop(e) {
+          isDragOver.value = false
+          const files = e.dataTransfer.files
+          if (files.length > 0) processFile(files[0])
+        }
+        
+        function handleFileSelect(e) {
+          const files = e.target.files
+          if (files.length > 0) processFile(files[0])
+        }
+        
+        function processFile(file) {
+          if (!file.name.endsWith('.csv') && !file.name.endsWith('.txt')) {
+            alert('请选择 CSV 或 TXT 文件')
+            return
+          }
+          selectedFile.value = { name: file.name }
+          const reader = new FileReader()
+          reader.onload = (e) => {
+            const result = parseCSV(e.target.result)
+            eegData.value = result.data
+            channels.value = result.channels
+            visibleChannels.value = [...result.channels]
+            currentTime.value = 0
+            annotations.value = []
+          }
+          reader.readAsText(file)
+        }
+        
+        function getChannelColor(channel) {
+          const index = channels.value.indexOf(channel)
+          return channelColors[index % channelColors.length]
+        }
+        
+        function toggleChannel(channel) {
+          const index = visibleChannels.value.indexOf(channel)
+          if (index > -1) visibleChannels.value.splice(index, 1)
+          else visibleChannels.value.push(channel)
+        }
+        
+        function handleZoom(delta) {
+          zoomLevel.value = Math.max(0.1, Math.min(10, zoomLevel.value + delta * 0.2))
+        }
+        
+        function formatTime(seconds) {
+          const mins = Math.floor(seconds / 60)
+          const secs = Math.floor(seconds % 60)
+          const ms = Math.floor((seconds % 1) * 1000)
+          return mins.toString().padStart(2, '0') + ':' + secs.toString().padStart(2, '0') + '.' + ms.toString().padStart(3, '0')
+        }
+        
+        function timeToX(time, width) {
+          const vp = viewport.value
+          return ((time - vp.startTime) / vp.visibleDuration) * width
+        }
+        
+        function xToTime(x, width) {
+          const vp = viewport.value
+          return vp.startTime + (x / width) * vp.visibleDuration
+        }
+        
+        function renderEEG() {
+          if (!eegCtx || !eegCanvas.value || !eegData.value) return
+          
+          const width = eegCanvas.value.width
+          const height = eegCanvas.value.height
+          
+          eegCtx.fillStyle = '#1a1a2e'
+          eegCtx.fillRect(0, 0, width, height)
+          
+          const vp = viewport.value
+          const channelCount = visibleChannels.value.length
+          if (channelCount === 0) return
+          
+          const channelHeight = height / (channelCount + 1)
+          const samplingRate = 256
+          
+          eegCtx.strokeStyle = '#2a2a4e'
+          eegCtx.lineWidth = 0.5
+          for (let i = 1; i <= channelCount; i++) {
+            eegCtx.beginPath()
+            eegCtx.moveTo(0, i * channelHeight)
+            eegCtx.lineTo(width, i * channelHeight)
+            eegCtx.stroke()
+          }
+          
+          annotations.value.forEach(annotation => {
+            let startX = timeToX(annotation.startTime, width)
+            let endX = timeToX(annotation.endTime, width)
+            if (endX < 0 || startX > width) return
+            startX = Math.max(0, startX)
+            endX = Math.min(width, endX)
+            
+            const stage = sleepStages.find(s => s.id === annotation.stage)
+            const color = stage ? stage.color : '#666'
+            
+            eegCtx.fillStyle = color + '40'
+            eegCtx.fillRect(startX, 0, endX - startX, height)
+            
+            eegCtx.fillStyle = color
+            const labelWidth = 50
+            const labelHeight = 20
+            const labelX = startX + (endX - startX) / 2 - labelWidth / 2
+            if (labelX > -labelWidth && labelX < width) {
+              eegCtx.fillRect(labelX, 2, labelWidth, labelHeight)
+              eegCtx.fillStyle = '#1a1a2e'
+              eegCtx.font = 'bold 11px sans-serif'
+              eegCtx.textAlign = 'center'
+              eegCtx.fillText(annotation.stage, labelX + labelWidth / 2, 16)
+            }
+          })
+          
+          const startSample = Math.floor(vp.startTime * samplingRate)
+          const endSample = Math.floor(vp.endTime * samplingRate)
+          const visibleSamples = endSample - startSample
+          
+          if (visibleSamples <= 0) return
+          
+          visibleChannels.value.forEach((channel, channelIndex) => {
+            const color = getChannelColor(channel)
+            const centerY = (channelIndex + 1) * channelHeight
+            const amplitude = channelHeight * 0.4
+            
+            eegCtx.strokeStyle = color
+            eegCtx.lineWidth = 1.5
+            eegCtx.beginPath()
+            
+            const data = eegData.value
+            let minVal = Infinity, maxVal = -Infinity
+            for (let i = startSample; i < endSample && i < data.length; i++) {
+              const val = data[i][channel]
+              if (val < minVal) minVal = val
+              if (val > maxVal) maxVal = val
+            }
+            
+            const dataRange = maxVal - minVal || 1
+            const samplesPerPixel = visibleSamples / width
+            let isFirstPoint = true
+            
+            for (let x = 0; x < width; x++) {
+              const sampleIndex = startSample + Math.floor(x * samplesPerPixel)
+              if (sampleIndex < 0 || sampleIndex >= data.length) continue
+              
+              const val = data[sampleIndex][channel]
+              const normalizedVal = ((val - minVal) / dataRange - 0.5) * 2
+              const y = centerY - normalizedVal * amplitude
+              
+              if (isFirstPoint) { eegCtx.moveTo(x, y); isFirstPoint = false }
+              else eegCtx.lineTo(x, y)
+            }
+            eegCtx.stroke()
+            
+            eegCtx.strokeStyle = color + '60'
+            eegCtx.setLineDash([5, 5])
+            eegCtx.beginPath()
+            eegCtx.moveTo(0, centerY)
+            eegCtx.lineTo(width, centerY)
+            eegCtx.stroke()
+            eegCtx.setLineDash([])
+          })
+          
+          const markerX = timeToX(currentTime.value, width)
+          if (markerX >= 0 && markerX <= width) {
+            eegCtx.strokeStyle = '#ff6b6b'
+            eegCtx.lineWidth = 2
+            eegCtx.beginPath()
+            eegCtx.moveTo(markerX, 0)
+            eegCtx.lineTo(markerX, height)
+            eegCtx.stroke()
+          }
+        }
+        
+        function computeFFT(data, samplingRate, windowSize) {
+          const n = Math.min(windowSize, data.length)
+          const real = new Float32Array(n)
+          const imag = new Float32Array(n)
+          
+          for (let i = 0; i < n; i++) {
+            const window = 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1))
+            real[i] = (data[i] || 0) * window
+            imag[i] = 0
+          }
+          
+          const levels = Math.log2(n)
+          for (let i = 0; i < n; i++) {
+            let j = 0, x = i
+            for (let k = 0; k < levels; k++) {
+              j = (j << 1) | (x & 1)
+              x >>= 1
+            }
+            if (j > i) {
+              let temp = real[i]; real[i] = real[j]; real[j] = temp
+              temp = imag[i]; imag[i] = imag[j]; imag[j] = temp
+            }
+          }
+          
+          for (let size = 2; size <= n; size <<= 1) {
+            const angle = -2 * Math.PI / size
+            const wlenR = Math.cos(angle)
+            const wlenI = Math.sin(angle)
+            
+            for (let i = 0; i < n; i += size) {
+              let wR = 1, wI = 0
+              for (let j = 0; j < size / 2; j++) {
+                const k = i + j
+                const m = i + j + size / 2
+                const tr = wR * real[m] - wI * imag[m]
+                const ti = wR * imag[m] + wI * real[m]
+                real[m] = real[k] - tr
+                imag[m] = imag[k] - ti
+                real[k] = real[k] + tr
+                imag[k] = imag[k] + ti
+                const tempR = wR
+                wR = wR * wlenR - wI * wlenI
+                wI = tempR * wlenI + wI * wlenR
+              }
+            }
+          }
+          
+          const spectrum = []
+          const freqs = []
+          const freqResolution = samplingRate / n
+          for (let i = 0; i < n / 2; i++) {
+            spectrum.push(Math.sqrt(real[i] * real[i] + imag[i] * imag[i]))
+            freqs.push(i * freqResolution)
+          }
+          return { spectrum, freqs }
+        }
+        
+        function computeSpectrum() {
+          if (!eegData.value || eegData.value.length === 0) return
+          
+          const windowSize = 1024
+          const samplingRate = 256
+          const startSample = Math.floor(currentTime.value * samplingRate)
+          const halfWindow = windowSize / 2
+          
+          let dataStart = Math.max(0, startSample - halfWindow)
+          let dataEnd = Math.min(eegData.value.length, startSample + halfWindow)
+          if (dataEnd - dataStart < windowSize) {
+            if (dataStart === 0) dataEnd = Math.min(eegData.value.length, windowSize)
+            else dataStart = Math.max(0, eegData.value.length - windowSize)
+          }
+          
+          const channelData = []
+          visibleChannels.value.forEach(channel => {
+            const values = []
+            for (let i = dataStart; i < dataEnd; i++) {
+              values.push(eegData.value[i][channel] || 0)
+            }
+            channelData.push(values)
+          })
+          
+          if (channelData.length === 0 || channelData[0].length === 0) return
+          
+          const avgData = new Array(channelData[0].length).fill(0)
+          for (let i = 0; i < channelData.length; i++) {
+            for (let j = 0; j < channelData[i].length; j++) {
+              avgData[j] += channelData[i][j] / channelData.length
+            }
+          }
+          
+          const result = computeFFT(avgData, samplingRate, windowSize)
+          currentSpectrum = result.spectrum
+          currentFreqs = result.freqs
+        }
+        
+        function renderSpectrum() {
+          if (!spectrumCtx || !spectrumCanvas.value || !currentSpectrum) return
+          
+          const width = spectrumCanvas.value.width
+          const height = spectrumCanvas.value.height
+          
+          spectrumCtx.fillStyle = '#16213e'
+          spectrumCtx.fillRect(0, 0, width, height)
+          
+          const maxFreq = 50
+          let maxMagnitude = 0
+          const targetIndices = []
+          
+          for (let i = 0; i < currentFreqs.length; i++) {
+            if (currentFreqs[i] <= maxFreq) {
+              targetIndices.push(i)
+              if (currentSpectrum[i] > maxMagnitude) maxMagnitude = currentSpectrum[i]
+            }
+          }
+          if (maxMagnitude === 0) maxMagnitude = 1
+          
+          spectrumCtx.strokeStyle = '#2a3a5a'
+          spectrumCtx.lineWidth = 0.5
+          const freqMarkers = [0, 10, 20, 30, 40, 50]
+          freqMarkers.forEach(freq => {
+            const x = (freq / maxFreq) * width
+            spectrumCtx.beginPath()
+            spectrumCtx.moveTo(x, 0)
+            spectrumCtx.lineTo(x, height)
+            spectrumCtx.stroke()
+            spectrumCtx.fillStyle = '#888'
+            spectrumCtx.font = '9px sans-serif'
+            spectrumCtx.textAlign = 'center'
+            spectrumCtx.fillText(freq + 'Hz', x, height - 3)
+          })
+          
+          const gradient = spectrumCtx.createLinearGradient(0, 0, 0, height)
+          gradient.addColorStop(0, 'rgba(0, 212, 255, 0.8)')
+          gradient.addColorStop(1, 'rgba(0, 212, 255, 0.1)')
+          
+          spectrumCtx.fillStyle = gradient
+          spectrumCtx.beginPath()
+          spectrumCtx.moveTo(0, height)
+          
+          targetIndices.forEach((i, idx) => {
+            const x = (currentFreqs[i] / maxFreq) * width
+            const y = height - (currentSpectrum[i] / maxMagnitude) * (height - 20)
+            if (idx === 0) spectrumCtx.moveTo(x, y)
+            else spectrumCtx.lineTo(x, y)
+          })
+          
+          spectrumCtx.lineTo(width, height)
+          spectrumCtx.closePath()
+          spectrumCtx.fill()
+          
+          spectrumCtx.strokeStyle = '#00d4ff'
+          spectrumCtx.lineWidth = 1.5
+          spectrumCtx.beginPath()
+          targetIndices.forEach((i, idx) => {
+            const x = (currentFreqs[i] / maxFreq) * width
+            const y = height - (currentSpectrum[i] / maxMagnitude) * (height - 20)
+            if (idx === 0) spectrumCtx.moveTo(x, y)
+            else spectrumCtx.lineTo(x, y)
+          })
+          spectrumCtx.stroke()
+        }
+        
+        function getBandPower(band) {
+          if (!currentSpectrum || !currentFreqs) return 0
+          let power = 0, count = 0
+          for (let i = 0; i < currentFreqs.length; i++) {
+            if (currentFreqs[i] >= band.low && currentFreqs[i] <= band.high) {
+              power += currentSpectrum[i]
+              count++
+            }
+          }
+          return count > 0 ? power / count : 0
+        }
+        
+        function getBandPowerPercent(band) {
+          const power = getBandPower(band)
+          let maxPower = 0
+          bands.forEach(b => {
+            const p = getBandPower(b)
+            if (p > maxPower) maxPower = p
+          })
+          if (maxPower === 0) return 0
+          return Math.min(100, (power / maxPower) * 100)
+        }
+        
+        function handleCanvasMouseDown(e) {
+          if (!eegCanvas.value) return
+          isMouseDown = true
+          const rect = eegCanvas.value.getBoundingClientRect()
+          const x = e.clientX - rect.left
+          currentTime.value = xToTime(x, eegCanvas.value.width)
+        }
+        
+        function handleCanvasMouseMove(e) {
+          if (!isMouseDown || !eegCanvas.value) return
+          const rect = eegCanvas.value.getBoundingClientRect()
+          const x = e.clientX - rect.left
+          currentTime.value = Math.max(0, Math.min(xToTime(x, eegCanvas.value.width), totalDuration.value))
+        }
+        
+        function handleCanvasMouseUp(e) {
+          isMouseDown = false
+        }
+        
+        function addAnnotationAtCurrentTime(stageId) {
+          const duration = 30
+          annotations.value.push({
+            id: Date.now(),
+            stage: stageId,
+            startTime: currentTime.value,
+            endTime: Math.min(currentTime.value + duration, totalDuration.value)
+          })
+        }
+        
+        function deleteAnnotation(id) {
+          const index = annotations.value.findIndex(a => a.id === id)
+          if (index > -1) annotations.value.splice(index, 1)
+        }
+        
+        function selectAnnotation(annotation) {
+          currentTime.value = annotation.startTime
+        }
+        
+        function getStageColor(stageId) {
+          const stage = sleepStages.find(s => s.id === stageId)
+          return stage ? stage.color : '#666'
+        }
+        
+        function isActiveAnnotation(annotation) {
+          return currentTime.value >= annotation.startTime && currentTime.value <= annotation.endTime
+        }
+        
+        function generateSampleData() {
+          const duration = 30
+          const numChannels = 8
+          const samplingRate = 256
+          const numSamples = duration * samplingRate
+          const data = []
+          const channelNames = ['EEG_1', 'EEG_2', 'EEG_3', 'EEG_4', 'EEG_5', 'EEG_6', 'EEG_7', 'EEG_8']
+          const stageNames = ['Wake', 'N1', 'N2', 'N3', 'REM']
+          const stageDuration = duration / stageNames.length
+          
+          for (let sampleIdx = 0; sampleIdx < numSamples; sampleIdx++) {
+            const time = sampleIdx / samplingRate
+            const row = { Time: time }
+            const stageIdx = Math.floor(time / stageDuration)
+            const stage = stageNames[Math.min(stageIdx, stageNames.length - 1)]
+            
+            for (let ch = 0; ch < numChannels; ch++) {
+              let value = 0
+              switch (stage) {
+                case 'Wake':
+                  value = 0.5 * Math.sin(2 * Math.PI * 10 * time + ch) +
+                          0.3 * Math.sin(2 * Math.PI * 20 * time + ch * 0.5) +
+                          0.1 * (Math.random() - 0.5)
+                  break
+                case 'N1':
+                  value = 0.6 * Math.sin(2 * Math.PI * 5 * time + ch) +
+                          0.4 * Math.sin(2 * Math.PI * 3 * time + ch * 0.3) +
+                          0.15 * (Math.random() - 0.5)
+                  break
+                case 'N2':
+                  value = 0.2 * Math.sin(2 * Math.PI * 6 * time) + 0.1 * (Math.random() - 0.5)
+                  const sp = (time % 1)
+                  if (sp > 0.3 && sp < 0.8) {
+                    const se = Math.exp(-Math.pow((sp - 0.55) / 0.1, 2))
+                    value += 0.4 * se * Math.sin(2 * Math.PI * 14 * time)
+                  }
+                  break
+                case 'N3':
+                  value = 0.8 * Math.sin(2 * Math.PI * 1.5 * time + ch) +
+                          0.3 * Math.sin(2 * Math.PI * 0.5 * time) +
+                          0.1 * (Math.random() - 0.5)
+                  break
+                case 'REM':
+                  value = 0.5 * Math.sin(2 * Math.PI * 5 * time + ch) + 0.15 * (Math.random() - 0.5)
+                  const rp = (time % 0.5)
+                  if (rp > 0.2 && rp < 0.4) {
+                    const re = Math.exp(-Math.pow((rp - 0.3) / 0.05, 2))
+                    value += 0.3 * re * Math.sin(2 * Math.PI * 30 * time)
+                  }
+                  break
+              }
+              row[channelNames[ch]] = value * 100
+            }
+            data.push(row)
+          }
+          
+          return { data, channels: channelNames }
+        }
+        
+        function loadSampleData() {
+          const result = generateSampleData()
+          eegData.value = result.data
+          channels.value = result.channels
+          visibleChannels.value = [...result.channels]
+          currentTime.value = 0
+          annotations.value = []
+          selectedFile.value = { name: '示例数据' }
+        }
+        
+        function animate() {
+          renderEEG()
+          computeSpectrum()
+          renderSpectrum()
+          animationFrameId = requestAnimationFrame(animate)
+        }
+        
+        watch(isPlaying, (playing) => {
+          if (!playing) return
+          
+          let lastTime = performance.now()
+          
+          function update(now) {
+            if (!isPlaying.value) return
+            
+            const delta = (now - lastTime) / 1000
+            lastTime = now
+            
+            currentTime.value += delta * playbackSpeed.value
+            
+            if (currentTime.value >= totalDuration.value) {
+              currentTime.value = 0
+              isPlaying.value = false
+              return
+            }
+            
+            requestAnimationFrame(update)
+          }
+          
+          requestAnimationFrame(update)
+        })
+        
+        onMounted(() => {
+          function resize() {
+            if (eegCanvas.value) {
+              const container = eegCanvas.value.parentElement
+              eegCanvas.value.width = container.clientWidth
+              eegCanvas.value.height = container.clientHeight
+              eegCtx = eegCanvas.value.getContext('2d')
+            }
+            
+            if (spectrumCanvas.value) {
+              const container = spectrumCanvas.value.parentElement
+              spectrumCanvas.value.width = container.clientWidth
+              spectrumCanvas.value.height = container.clientHeight
+              spectrumCtx = spectrumCanvas.value.getContext('2d')
+            }
+          }
+          
+          resize()
+          window.addEventListener('resize', resize)
+          animate()
+        })
+        
+        return {
+          eegData, channels, visibleChannels, currentTime, zoomLevel,
+          playbackSpeed, isPlaying, annotations, selectedFile, isDragOver,
+          eegCanvas, spectrumCanvas, fileInput,
+          totalDuration, sortedAnnotations,
+          sleepStages, bands,
+          handleDrop, handleFileSelect,
+          getChannelColor, toggleChannel,
+          handleZoom, formatTime,
+          loadSampleData,
+          handleCanvasMouseDown, handleCanvasMouseMove, handleCanvasMouseUp,
+          addAnnotationAtCurrentTime, deleteAnnotation, selectAnnotation,
+          getStageColor, isActiveAnnotation,
+          getBandPowerPercent
+        }
+      }
+    }).mount('#app')
+  </script>
+</body>
+</html>

@@ -413,7 +413,18 @@
         }
         
         function renderEEG() {
-          if (!eegCtx || !eegCanvas.value || !eegData.value) return
+          if (!eegData.value || !eegCanvas.value) return
+          
+          const container = eegCanvas.value.parentElement
+          if (!container || container.clientWidth === 0 || container.clientHeight === 0) return
+          
+          if (eegCanvas.value.width !== container.clientWidth || eegCanvas.value.height !== container.clientHeight) {
+            eegCanvas.value.width = container.clientWidth
+            eegCanvas.value.height = container.clientHeight
+            eegCtx = eegCanvas.value.getContext('2d')
+          }
+          
+          if (!eegCtx) return
           
           const width = eegCanvas.value.width
           const height = eegCanvas.value.height
@@ -463,30 +474,32 @@
             }
           })
           
-          const startSample = Math.floor(vp.startTime * samplingRate)
-          const endSample = Math.floor(vp.endTime * samplingRate)
+          const startSample = Math.max(0, Math.floor(vp.startTime * samplingRate))
+          const endSample = Math.min(eegData.value.length, Math.floor(vp.endTime * samplingRate))
           const visibleSamples = endSample - startSample
           
           if (visibleSamples <= 0) return
+          
+          const data = eegData.value
           
           visibleChannels.value.forEach((channel, channelIndex) => {
             const color = getChannelColor(channel)
             const centerY = (channelIndex + 1) * channelHeight
             const amplitude = channelHeight * 0.4
             
-            eegCtx.strokeStyle = color
-            eegCtx.lineWidth = 1.5
-            eegCtx.beginPath()
-            
-            const data = eegData.value
             let minVal = Infinity, maxVal = -Infinity
-            for (let i = startSample; i < endSample && i < data.length; i++) {
+            for (let i = startSample; i < endSample; i++) {
               const val = data[i][channel]
               if (val < minVal) minVal = val
               if (val > maxVal) maxVal = val
             }
             
             const dataRange = maxVal - minVal || 1
+            
+            eegCtx.strokeStyle = color
+            eegCtx.lineWidth = 1.5
+            eegCtx.beginPath()
+            
             const samplesPerPixel = visibleSamples / width
             let isFirstPoint = true
             
@@ -498,8 +511,12 @@
               const normalizedVal = ((val - minVal) / dataRange - 0.5) * 2
               const y = centerY - normalizedVal * amplitude
               
-              if (isFirstPoint) { eegCtx.moveTo(x, y); isFirstPoint = false }
-              else eegCtx.lineTo(x, y)
+              if (isFirstPoint) { 
+                eegCtx.moveTo(x, y)
+                isFirstPoint = false
+              } else {
+                eegCtx.lineTo(x, y)
+              }
             }
             eegCtx.stroke()
             
@@ -619,7 +636,18 @@
         }
         
         function renderSpectrum() {
-          if (!spectrumCtx || !spectrumCanvas.value || !currentSpectrum) return
+          if (!spectrumCanvas.value || !currentSpectrum) return
+          
+          const container = spectrumCanvas.value.parentElement
+          if (!container || container.clientWidth === 0 || container.clientHeight === 0) return
+          
+          if (spectrumCanvas.value.width !== container.clientWidth || spectrumCanvas.value.height !== container.clientHeight) {
+            spectrumCanvas.value.width = container.clientWidth
+            spectrumCanvas.value.height = container.clientHeight
+            spectrumCtx = spectrumCanvas.value.getContext('2d')
+          }
+          
+          if (!spectrumCtx) return
           
           const width = spectrumCanvas.value.width
           const height = spectrumCanvas.value.height
